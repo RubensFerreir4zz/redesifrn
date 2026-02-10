@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Logs e Auditoria
+audit.log
+
+# Relatórios gerados (CSV/JSON)
+relatorio_*.json
+relatorio_*.csv
+
+# IDEs
+.vscode/
+.idea/
