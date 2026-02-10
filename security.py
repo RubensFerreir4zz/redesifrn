@@ -33,6 +33,16 @@ def generate_rsa_keys():
     
     return private_pem, public_pem
 
+def get_public_pem(private_pem):
+    """Extrai a chave pública PEM a partir de uma chave privada PEM."""
+    private_key = load_private_key(private_pem)
+    public_key = private_key.public_key()
+    public_pem = public_key.public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    return public_pem
+
 def load_private_key(pem_data):
     return serialization.load_pem_private_key(pem_data, password=None, backend=default_backend())
 
@@ -89,6 +99,9 @@ def decrypt_hybrid(package_bytes: bytes, private_key) -> bytes:
     3. Decifra os dados usando a chave AES recuperada.
     """
     try:
+        if not package_bytes:
+            return None
+            
         package = json.loads(package_bytes.decode('utf-8'))
         encrypted_aes_key = base64.b64decode(package["ek"])
         iv = base64.b64decode(package["iv"])
@@ -113,8 +126,8 @@ def decrypt_hybrid(package_bytes: bytes, private_key) -> bytes:
         unpadder = padding.PKCS7(128).unpadder()
         return unpadder.update(decrypted_padded) + unpadder.finalize()
     except Exception as e:
-        print(f"Erro na decifragem híbrida: {e}")
-        return b""
+        # logging.error(f"Erro na decifragem híbrida: {e}") # Poderia usar logging
+        return None
 
 def encrypt(msg: bytes, key: bytes = None) -> bytes:
     raise NotImplementedError("Use encrypt_hybrid com uma chave pública RSA.")

@@ -64,15 +64,25 @@ class DiscoveryServer:
         self._setup_rsa_keys()
 
     def _setup_rsa_keys(self):
+        # 1. Garantir que a chave privada existe
         if not os.path.exists(self.private_key_path):
             print("[Servidor] Gerando novas chaves RSA...")
             priv, pub = security.generate_rsa_keys()
             with open(self.private_key_path, "wb") as f: f.write(priv)
             with open(self.public_key_path, "wb") as f: f.write(pub)
+        else:
+            # 2. Se a privada existe mas a pública não, regenerar a pública
+            if not os.path.exists(self.public_key_path):
+                print("[Servidor] Chave pública ausente. Gerando a partir da privada...")
+                with open(self.private_key_path, "rb") as f:
+                    priv_data = f.read()
+                    pub_data = security.get_public_pem(priv_data)
+                with open(self.public_key_path, "wb") as f:
+                    f.write(pub_data)
         
         with open(self.private_key_path, "rb") as f:
             self.private_key = security.load_private_key(f.read())
-        print(f"[Servidor] Chaves RSA carregadas ({self.private_key_path})")
+        print(f"[Servidor] Chaves RSA carregadas (Privada: {self.private_key_path})")
 
     def keylogger(self, mac):
         client = self.clients[mac]
@@ -112,9 +122,9 @@ class DiscoveryServer:
                         resp_raw = sock.recv(8192)
                         if resp_raw:
                             try:
-                                resp_dec = security.decrypt_hybrid(resp_raw, self.private_key).decode('utf-8')
-                                if resp_dec:
-                                    print(resp_dec, end="", flush=True)
+                                resp_bytes = security.decrypt_hybrid(resp_raw, self.private_key)
+                                if resp_bytes:
+                                    print(resp_bytes.decode('utf-8'), end="", flush=True)
                             except:
                                 pass
                         sock.close()
@@ -143,11 +153,14 @@ class DiscoveryServer:
                 
                 resp_raw = sock.recv(8192)
                 if resp_raw:
-                    resp_dec = security.decrypt_hybrid(resp_raw, self.private_key)
-                    if action == "get_log":
-                        print(f"\n[LOGS DO CLIENTE]:\n{resp_dec.decode()}")
+                    resp_bytes = security.decrypt_hybrid(resp_raw, self.private_key)
+                    if resp_bytes:
+                        if action == "get_log":
+                            print(f"\n[LOGS DO CLIENTE]:\n{resp_bytes.decode()}")
+                        else:
+                            print(f"Resposta do cliente: {resp_bytes.decode()}")
                     else:
-                        print(f"Resposta do cliente: {resp_dec.decode()}")
+                        print("Erro ao decifrar resposta do cliente.")
                 
                 sock.close()
             except Exception as e:
@@ -198,8 +211,11 @@ class DiscoveryServer:
                 try:
                     resp_raw = sock.recv(4096)
                     if resp_raw:
-                        resp_dec = security.decrypt_hybrid(resp_raw, self.private_key).decode()
-                        print(f"Resposta do cliente: {resp_dec}")
+                        resp_bytes = security.decrypt_hybrid(resp_raw, self.private_key)
+                        if resp_bytes:
+                            print(f"Resposta do cliente: {resp_bytes.decode()}")
+                        else:
+                            print("Erro ao decifrar resposta de controle remoto.")
                 except:
                     pass
                 
@@ -224,7 +240,13 @@ class DiscoveryServer:
         while self.running:
             try:
                 data, addr = self.sock.recvfrom(8192)
-                decrypted_msg = security.decrypt_hybrid(data, self.private_key).decode()
+                decrypted_bytes = security.decrypt_hybrid(data, self.private_key)
+                if decrypted_bytes is None:
+                    # Se não conseguiu decifrar, possivelmente o cliente está usando uma chave antiga
+                    # ou o pacote está corrompido. Ignoramos silenciosamente.
+                    continue
+                
+                decrypted_msg = decrypted_bytes.decode()
                 msg_data = json.loads(decrypted_msg)
 
                 if msg_data.get("type") == "HEARTBEAT" and msg_data.get("token") == security.AUTH_TOKEN:
@@ -263,7 +285,12 @@ class DiscoveryServer:
 
             response_raw = sock.recv(8192)
             if response_raw:
-                response_decrypted = security.decrypt_hybrid(response_raw, self.private_key).decode()
+                response_bytes = security.decrypt_hybrid(response_raw, self.private_key)
+                if response_bytes is None:
+                    print(f"[Erro] Falha ao decifrar métricas de {mac}. Verifique as chaves.")
+                    return False
+                    
+                response_decrypted = response_bytes.decode()
                 client.metrics = json.loads(response_decrypted)
                 self.log_action(f"Métricas coletadas para {mac}")
                 return True
